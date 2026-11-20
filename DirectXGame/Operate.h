@@ -2,8 +2,10 @@
 #include "Fade.h"
 #include "KamataEngine.h"
 #include "UpData.h"
+#include "IScene.h"
+#include <memory>
 
-class Operate {
+class Operate : public IScene {
 public:
 	enum class Phase {
 		kFadeIn,  // フェードイン
@@ -13,13 +15,16 @@ public:
 
 	~Operate();
 
-	void Initialize();
+	void Initialize() override;
 
-	void Update();
+	void Update() override;
 
-	void Draw();
+	void Draw() override;
+
+	std::unique_ptr<IScene> NextScene() override;
 
 	bool IsFinished() const { return finished_; }
+
 
 private:
 	// ビュープロジェクション

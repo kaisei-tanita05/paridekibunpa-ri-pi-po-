@@ -1,5 +1,6 @@
 #include "GameClear.h"
 #include <numbers>
+#include "TitleScene.h"
 
 using namespace KamataEngine;
 
@@ -119,4 +120,13 @@ AABB GameClear::GetAABB() {
 	aabb.max = {worldPos.x + kWidth / 2.0f, worldPos.y + kHeight / 2.0f, worldPos.z + kWidth / 2.0f};
 
 	return aabb;
+}
+
+std::unique_ptr<IScene> GameClear::NextScene() {
+	if (finished_) {
+		auto next = std::make_unique<TitleScene>();
+		next->Initialize();
+		return next;
+	}
+	return nullptr;
 }

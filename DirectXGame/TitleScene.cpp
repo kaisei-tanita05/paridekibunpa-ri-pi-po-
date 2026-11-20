@@ -1,6 +1,7 @@
 #include "TitleScene.h"
 #include "Math.h"
 #include <numbers>
+#include "Operate.h"
 
 using namespace KamataEngine;
 
@@ -100,4 +101,13 @@ void TitleScene::Draw() {
 
 	// 02_13 13枚目
 	fade_->Draw();
+}
+
+std::unique_ptr<IScene> TitleScene::NextScene() {
+	if (finished_) {
+		auto next = std::make_unique<Operate>();
+		next->Initialize();
+		return next;
+	}
+	return nullptr;
 }

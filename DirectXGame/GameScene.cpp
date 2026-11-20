@@ -1,156 +1,223 @@
 #include "GameScene.h"
+#include "GameClear.h"
+#include "GameOver.h"
+#include "TitleScene.h"
 
 using namespace KamataEngine;
 
+// =========================================================================
+// GameScene 内部フェーズ状態クラス群
+// =========================================================================
+namespace {
+
+class GameFadeInPhase;
+class GamePlayPhase;
+class GameDeathPhase;
+class GameFadeOutPhase;
+class GameClearPhase;
+
+// 1. フェードインフェーズ
+class GameFadeInPhase : public IGamePhaseState {
+public:
+	void Enter(GameScene* scene) override { scene->StartFadeIn(1.0f); }
+	void Update(GameScene* scene) override;
+};
+
+// 2. ゲームプレイフェーズ
+class GamePlayPhase : public IGamePhaseState {
+public:
+	void Enter(GameScene* scene) override { (void)scene; }
+	void Update(GameScene* scene) override;
+};
+
+// 3. デス演出フェーズ
+class GameDeathPhase : public IGamePhaseState {
+public:
+	void Enter(GameScene* scene) override { scene->StartDeathParticles(); }
+	void Update(GameScene* scene) override;
+};
+
+// 4. フェードアウトフェーズ（ゲームオーバーへ）
+class GameFadeOutPhase : public IGamePhaseState {
+public:
+	void Enter(GameScene* scene) override { (void)scene; }
+	void Update(GameScene* scene) override;
+};
+
+// 5. クリア演出フェーズ
+class GameClearPhase : public IGamePhaseState {
+public:
+	void Enter(GameScene* scene) override { scene->StartFadeOut(1.0f); }
+	void Update(GameScene* scene) override;
+	bool IsClear() const override { return true; }
+};
+
+// --- 各フェーズのUpdate実装 ---
+
+void GameFadeInPhase::Update(GameScene* scene) {
+	bool fadeFinished = scene->UpdateFadeAndCheckFinished();
+	scene->UpdatePlayPhaseObjects();
+	scene->UpdateCameraAndBlocks();
+
+	if (fadeFinished) {
+		scene->StartFadeOut(1.0f);
+		scene->ChangePhase(std::make_unique<GamePlayPhase>());
+	}
+}
+
+void GamePlayPhase::Update(GameScene* scene) {
+	if (scene->AreAllEnemiesDefeated()) {
+		scene->ChangePhase(std::make_unique<GameClearPhase>());
+		return;
+	}
+
+	if (scene->GetPlayer()->IsDead()) {
+		scene->ChangePhase(std::make_unique<GameDeathPhase>());
+		return;
+	}
+
+	scene->UpdatePlayPhaseObjects();
+
+	if (scene->GetPlayer()->GetWorldPosition().y < -6.0f) {
+		scene->GetPlayer()->SetDead();
+		scene->ChangePhase(std::make_unique<GameDeathPhase>());
+		return;
+	}
+
+	scene->UpdateCameraAndBlocks();
+	scene->CheckAllCollisions();
+
+	if (Input::GetInstance()->TriggerKey(DIK_C)) {
+		scene->SetFinished(true);
+		scene->ChangePhase(std::make_unique<GameClearPhase>());
+	}
+}
+
+void GameDeathPhase::Update(GameScene* scene) {
+	if (scene->UpdateDeathParticlesAndCheckFinished()) {
+		scene->ChangePhase(std::make_unique<GameFadeOutPhase>());
+		return;
+	}
+	scene->UpdateDeathAndFadeOutObjects();
+}
+
+void GameFadeOutPhase::Update(GameScene* scene) {
+	if (scene->UpdateFadeAndCheckFinished()) {
+		scene->SetFinished(true);
+	}
+	scene->UpdateDeathAndFadeOutObjects();
+	scene->StopBGM();
+}
+
+void GameClearPhase::Update(GameScene* scene) {
+	if (scene->UpdateFadeAndCheckFinished()) {
+		scene->SetFinished(true);
+	}
+	scene->StopBGM();
+}
+
+} // namespace
+
+// =========================================================================
+// GameScene 本体実装
+// =========================================================================
+
 void GameScene::CreateHitEffect(const Vector3& position) {
-
 	HitEffect* newHitEffect = HitEffect::Create(position);
-
 	hitEffects_.push_back(newHitEffect);
 }
 
 GameScene::~GameScene() {
 	delete sprite_;
-
 	delete debugCamera_;
-
 	delete model_;
-
 	delete blockModel_;
+
 	for (std::vector<WorldTransform*>& worldTransformBlockLine : worldTransformBlocks_) {
 		for (WorldTransform* worldTransformBlock : worldTransformBlockLine) {
 			delete worldTransformBlock;
 		}
 	}
-
 	worldTransformBlocks_.clear();
 
 	delete skydome_;
-
 	delete modelSkydome_;
-
 	delete mapChipField_;
 
-	// 02_10 6枚目 敵クラス削除
 	for (Enemy* enemy : enemies_) {
 		delete enemy;
 	}
 
-	// 02_11_17枚目
 	delete deathParticles_;
 	delete deathParticle_model_;
 
-	// 02_16 17枚目
 	for (HitEffect* hitEffect : hitEffects_) {
 		delete hitEffect;
 	}
 
 	delete pauseMenuBackGround_;
-
 	delete pauseMenu_;
-
 	delete pauseMenuRetryButton1_;
-
 	delete pauseMenuRetryButton2_;
-
 	delete pauseMenuTitleButton1_;
-
 	delete pauseMenuTitleButton2_;
-
 	delete pauseMenuBackGame_;
-
 	delete pauseMenuBackGame2_;
-
 	delete chooseTexture_;
 }
 
 void GameScene::Initialize() {
-	// ここにインゲームの初期化処理を書く
-
-	////スプライトインスタンスの生成
 	sprite_ = Sprite::Create(textureHandle_, {100, 50});
-
 	model_ = Model::Create();
-
 	worldTransform_.Initialize();
 
-	// カメラの初期化
 	camera_.Initialize();
-
-	// ゲーム内の地面ブロック
 	blockModel_ = Model::CreateFromOBJ("block2");
-
 	debugCamera_ = new DebugCamera(WinApp::kWindowWidth, WinApp::kWindowHeight);
-
 	camera_.farZ = 1000.0f;
 
-	// 02_03天球
-	// skydome生成
 	skydome_ = new Skydome();
-	// 初期化
 	modelSkydome_ = Model::CreateFromOBJ("skyDome", true);
-
 	skydome_->Initialize(modelSkydome_, &camera_);
 
 	mapChipField_ = new MapChipField;
-
 	mapChipField_->LoadMapChipCsv("Resources/blocks.csv");
-
 	GenerateBlocks();
 
-	// 自キャラの生成
 	player_ = new Player();
-
 	modelPlayer_ = Model::CreateFromOBJ("player2", true);
-
 	modelAttack_ = Model::CreateFromOBJ("attack_effect", true);
-
 	deathParticle_model_ = Model::CreateFromOBJ("deathParticle");
-
-	// 02_16
 	particle_model_ = Model::CreateFromOBJ("particle");
 
-	// 座標をマップチップ番号で指定
 	Vector3 playerPosition = mapChipField_->GetMapChipPositionByIndex(2, 18);
-
 	player_->SetMapChipField(mapChipField_);
-
-	// 自キャラの初期化
 	player_->Initialize(modelPlayer_, modelAttack_, &camera_, playerPosition);
 
-	CController_ = new CameraController(); // 生成
-
-	CController_->Initialize(&camera_); // 初期化
-
-	CController_->SetTarget(player_); // 追従対象セット
-
-	CController_->Reset(); // リセット
+	CController_ = new CameraController();
+	CController_->Initialize(&camera_);
+	CController_->SetTarget(player_);
+	CController_->Reset();
 
 	CameraController::Rect cameraArea = {12.0f, 100 - 12.0f, 6.0f, 6.0f};
 	CController_->SetMovableArea(cameraArea);
 
 	enemy_model_ = Model::CreateFromOBJ("idiotFace");
-
 	enemyBulletModel_ = Model::CreateFromOBJ("enemyBullet");
 
-	// 02_10 5枚目（for文の中身全部）
 	for (int32_t i = 0; i < 3; ++i) {
 		Enemy* newEnemy = new Enemy();
-
 		Vector3 enemyPosition = mapChipField_->GetMapChipPositionByIndex(50 + i * 6, 18);
-
 		newEnemy->Initialize(enemy_model_, &camera_, enemyPosition);
 		newEnemy->SetGameScene(this);
 		enemies_.push_back(newEnemy);
 	}
 
-	// 02_12 4枚目 ゲームプレイフェーズから開始
-	phase_ = Phase::kFadeIn;
-
-	// 02_13 27枚目
 	fade_ = new Fade();
 	fade_->Initialize();
-	fade_->Start(Fade::Status::FadeIn, 1.0f);
+
+	// 初期フェーズ（フェードイン）を設定
+	ChangePhase(std::make_unique<GameFadeInPhase>());
 
 	HitEffect::SetModel(particle_model_);
 	HitEffect::SetCamera(&camera_);
@@ -158,23 +225,16 @@ void GameScene::Initialize() {
 	upData = new UpData();
 
 #pragma region ポーズメニュー
-	// ポーズメニュー
 	pauseMenuBackgroundHandle_ = TextureManager::Load("Texture/backGround.png");
-
 	pauseMenuRestartButton1Handle_ = TextureManager::Load("Texture/Retry.png");
 	pauseMenuRestartButton2Handle_ = TextureManager::Load("Texture/Retry2.png");
-
 	pauseMenuTitleButton1Handle_ = TextureManager::Load("Texture/backTitle.png");
 	pauseMenuTitleButton2Handle_ = TextureManager::Load("Texture/backTitle2.png");
-
 	pauseMenuHandle_ = TextureManager::Load("Texture/pause_Menu.png");
-
 	pauseMenuBackGameHandle_ = TextureManager::Load("Texture/backGame.png");
 	pauseMenuBackGame2Handle_ = TextureManager::Load("Texture/backGame2.png");
-
 	chooseTextureHandle_ = TextureManager::Load("Texture/choose.png");
 
-	// スプライトの生成
 	pauseMenuBackGround_ = Sprite::Create(pauseMenuBackgroundHandle_, {0, 0});
 
 	pauseMenuRetryButton1_ = Sprite::Create(pauseMenuRestartButton1Handle_, {420, 250});
@@ -203,20 +263,48 @@ void GameScene::Initialize() {
 #pragma endregion
 
 #pragma region サウンド
-	// BGM
 	BGMHandle_ = Audio::GetInstance()->LoadWave("sound/BGM/GameSceneBGM2.mp3");
 	voiceHandle_ = Audio::GetInstance()->PlayWave(BGMHandle_, true, 1.0f);
-
-	// パリィのSE
 	pariSEHandle_ = Audio::GetInstance()->LoadWave("sound/SE/pariSE.mp3");
 #pragma endregion
 }
 
-// 02_10 10枚目
-Vector3 GameScene::GetWorldPosition() const {
+void GameScene::ChangePhase(std::unique_ptr<IGamePhaseState> newPhase) {
+	currentPhase_ = std::move(newPhase);
+	if (currentPhase_) {
+		currentPhase_->Enter(this);
+	}
+}
 
+std::unique_ptr<IScene> GameScene::NextScene() {
+	if (!finished_) {
+		return nullptr;
+	}
+
+	std::unique_ptr<IScene> next = nullptr;
+
+	if (pauseMenuActive_) {
+		if (pauseSelection_ == 0) {
+			next = std::make_unique<GameScene>();
+		} else if (pauseSelection_ == 1) {
+			next = std::make_unique<TitleScene>();
+		}
+	} else {
+		if (player_->IsDead()) {
+			next = std::make_unique<GameOver>();
+		} else if (IsClear()) {
+			next = std::make_unique<GameClear>();
+		}
+	}
+
+	if (next) {
+		next->Initialize();
+	}
+	return next;
+}
+
+Vector3 GameScene::GetWorldPosition() const {
 	Vector3 worldPos;
-	// ワールド行列の平行移動成分を取得（ワールド座標）
 	worldPos.x = worldTransform_.matWorld_.m[3][0];
 	worldPos.y = worldTransform_.matWorld_.m[3][1];
 	worldPos.z = worldTransform_.matWorld_.m[3][2];
@@ -225,57 +313,26 @@ Vector3 GameScene::GetWorldPosition() const {
 
 AABB GameScene::GetAABB() {
 	Vector3 worldPos = GetWorldPosition();
-
 	AABB aabb;
-
 	aabb.min = {worldPos.x - kWidth / 2.0f, worldPos.y - kHeight / 2.0f, worldPos.z - kWidth / 2.0f};
 	aabb.max = {worldPos.x + kWidth / 2.0f, worldPos.y + kHeight / 2.0f, worldPos.z + kWidth / 2.0f};
-
 	return aabb;
 }
 
-void GameScene::ChangePhase() {
-
-	switch (phase_) {
-	case Phase::kPlay:
-		// 02_12 13枚目 if文から中身まで全部実装
-		// Initialize関数のいきなりパーティクル発生処理は消す
-		if (player_->IsDead()) {
-			// 死亡演出
-			phase_ = Phase::kDeath;
-
-			const Vector3& deathParticlesPosition = player_->GetWorldPosition();
-
-			deathParticles_ = new DeathParticles;
-			deathParticles_->Initialize(deathParticle_model_, &camera_, deathParticlesPosition);
-		}
-		break;
-	case Phase::kDeath:
-
-		break;
-	}
-}
-
 void GameScene::GenerateBlocks() {
-	// 要素数
-	uint32_t numBlockVirtical = mapChipField_->GetNumBlockVirtical();     // 横の数
-	uint32_t numBlockHorizontal = mapChipField_->GetNumBlockHorizontal(); // 縦の数
-
-	// 要素数を変更する
+	uint32_t numBlockVirtical = mapChipField_->GetNumBlockVirtical();
+	uint32_t numBlockHorizontal = mapChipField_->GetNumBlockHorizontal();
 
 	worldTransformBlocks_.resize(numBlockVirtical);
-
 	blockTypes_.resize(numBlockVirtical);
+	trap2Visibility_.resize(numBlockVirtical);
 
-	trap2Visibility_.resize(numBlockVirtical); // ★追加
-
-	// キューブの生成
 	for (uint32_t y = 0; y < numBlockVirtical; ++y) {
 		worldTransformBlocks_[y].resize(numBlockHorizontal);
 		blockTypes_[y].resize(numBlockHorizontal, MapChipType::kBlank);
-		trap2Visibility_[y].resize(numBlockHorizontal, false); // ★全て非表示で初期化
+		trap2Visibility_[y].resize(numBlockHorizontal, false);
 	}
-	// ブロックの生成
+
 	for (uint32_t y = 0; y < numBlockVirtical; ++y) {
 		for (uint32_t x = 0; x < numBlockHorizontal; ++x) {
 			MapChipType type = mapChipField_->GetMapChipTypeByIndex(x, y);
@@ -284,13 +341,9 @@ void GameScene::GenerateBlocks() {
 			}
 
 			if (type == MapChipType::kMove) {
-
 				MoveBlock* block = new MoveBlock();
-
 				block->Initialize(blockModel_, &camera_, mapChipField_->GetMapChipPositionByIndex(x, y));
-
 				moveBlocks_.push_back(block);
-
 				continue;
 			}
 
@@ -299,14 +352,12 @@ void GameScene::GenerateBlocks() {
 			worldTransform->translation_ = mapChipField_->GetMapChipPositionByIndex(x, y);
 
 			worldTransformBlocks_[y][x] = worldTransform;
-
 			blockTypes_[y][x] = type;
 		}
 	}
 }
 
 void GameScene::Update() {
-
 	// =========================
 	// ポーズ処理
 	// =========================
@@ -315,46 +366,39 @@ void GameScene::Update() {
 	}
 
 	if (pauseMenuActive_) {
-		// 上下キーで選択移動
 		if (Input::GetInstance()->TriggerKey(DIK_UP)) {
-			pauseSelection_ = (pauseSelection_ + 2) % 3; // 0←→2循環
+			pauseSelection_ = (pauseSelection_ + 2) % 3;
 		}
 		if (Input::GetInstance()->TriggerKey(DIK_DOWN)) {
 			pauseSelection_ = (pauseSelection_ + 1) % 3;
 		}
-
-		// Enterキーで決定
 		if (Input::GetInstance()->TriggerKey(DIK_RETURN)) {
 			switch (pauseSelection_) {
-			case 0:               // リトライ
-				finished_ = true; // Scene側で再生成される
-				Audio::GetInstance()->StopWave(voiceHandle_);
+			case 0: // リトライ
+				finished_ = true;
+				StopBGM();
 				break;
 			case 1: // タイトル
 				finished_ = true;
-				player_->SetDead(); // 死んだ扱いにしてGameOverへ飛ばさないように
-				Audio::GetInstance()->StopWave(voiceHandle_);
+				player_->SetDead();
+				StopBGM();
 				break;
 			case 2: // 続行
 				pauseMenuActive_ = false;
 				break;
 			}
 		}
-		return; // ポーズ中はゲーム更新しない
+		return;
 	}
 
-	// ここにインゲームの更新処理を書く
-	//   デスフラグの立ったエフェクトを削除
 	hitEffects_.remove_if([](HitEffect* hitEffect) {
 		if (hitEffect->IsDead()) {
 			delete hitEffect;
-
 			return true;
 		}
 		return false;
 	});
 
-	// 02_15 7枚目 デスフラグの立った敵を削除
 	enemies_.remove_if([](Enemy* enemy) {
 		if (enemy->IsDead()) {
 			delete enemy;
@@ -363,238 +407,108 @@ void GameScene::Update() {
 		return false;
 	});
 
-	if (enemies_.empty() && phase_ == Phase::kPlay) {
-		phase_ = Phase::kClear;
-		fade_->Start(Fade::Status::FadeOut, 1.0f);
+	// 現在のフェーズ状態クラスに更新処理を委譲
+	if (currentPhase_) {
+		currentPhase_->Update(this);
+	}
+}
+
+void GameScene::StartFadeIn(float duration) { fade_->Start(Fade::Status::FadeIn, duration); }
+
+void GameScene::StartFadeOut(float duration) { fade_->Start(Fade::Status::FadeOut, duration); }
+
+bool GameScene::UpdateFadeAndCheckFinished() {
+	fade_->Update();
+	return fade_->IsFinished();
+}
+
+void GameScene::StopBGM() { Audio::GetInstance()->StopWave(voiceHandle_); }
+
+void GameScene::StartDeathParticles() {
+	const Vector3& deathParticlesPosition = player_->GetWorldPosition();
+	deathParticles_ = new DeathParticles;
+	deathParticles_->Initialize(deathParticle_model_, &camera_, deathParticlesPosition);
+}
+
+bool GameScene::UpdateDeathParticlesAndCheckFinished() {
+	if (deathParticles_) {
+		deathParticles_->Update();
+		return deathParticles_->IsFinished();
+	}
+	return false;
+}
+
+void GameScene::UpdatePlayPhaseObjects() {
+	skydome_->Update();
+	CController_->Updata();
+	player_->UpDate();
+
+	for (MoveBlock* block : moveBlocks_) {
+		block->Update();
+	}
+	for (Enemy* enemy : enemies_) {
+		enemy->UpDate();
+	}
+	for (EnemyBullet* bullet : enemyBullets_) {
+		bullet->UpDate();
+	}
+	enemyBullets_.remove_if([](EnemyBullet* bullet) {
+		if (!bullet->IsDead()) {
+			return false;
+		}
+		delete bullet;
+		return true;
+	});
+	for (HitEffect* hitEffect : hitEffects_) {
+		hitEffect->Update();
+	}
+}
+
+void GameScene::UpdateDeathAndFadeOutObjects() {
+	skydome_->Update();
+	CController_->Updata();
+	for (Enemy* enemy : enemies_) {
+		enemy->UpDate();
+	}
+	for (EnemyBullet* bullet : enemyBullets_) {
+		bullet->UpDate();
+	}
+	for (HitEffect* hitEffect : hitEffects_) {
+		hitEffect->Update();
+	}
+}
+
+void GameScene::UpdateCameraAndBlocks() {
+#ifdef _DEBUG
+	if (Input::GetInstance()->TriggerKey(DIK_RETURN)) {
+		isDebugCameraActive_ = !isDebugCameraActive_;
+	}
+#endif
+
+	if (isDebugCameraActive_) {
+		debugCamera_->Update();
+		camera_.matView = debugCamera_->GetCamera().matView;
+		camera_.matProjection = debugCamera_->GetCamera().matProjection;
+		camera_.TransferMatrix();
+	} else {
+		camera_.UpdateMatrix();
 	}
 
-	ChangePhase();
-
-	switch (phase_) {
-
-	case Phase::kFadeIn:
-		fade_->Update();
-		if (fade_->IsFinished()) {
-			fade_->Start(Fade::Status::FadeOut, 1.0f);
-			phase_ = Phase::kPlay;
-		}
-
-		skydome_->Update();
-		CController_->Updata();
-
-		// 自キャラの更新
-		player_->UpDate();
-
-		for (MoveBlock* block : moveBlocks_) {
-			block->Update();
-		}
-
-		for (Enemy* enemy : enemies_) {
-			enemy->UpDate();
-		}
-
-		for (HitEffect* hitEffect : hitEffects_) {
-			hitEffect->Update();
-		}
-
-		// UpdateCamera();
-#ifdef _DEBUG
-		if (Input::GetInstance()->TriggerKey(DIK_RETURN)) {
-			// フラグをトグル
-			isDebugCameraActive_ = !isDebugCameraActive_;
-		}
-#endif
-
-		// カメラの処理
-		if (isDebugCameraActive_) {
-			debugCamera_->Update();
-			camera_.matView = debugCamera_->GetCamera().matView;
-			camera_.matProjection = debugCamera_->GetCamera().matProjection;
-			// ビュープロジェクション行列の転送
-			camera_.TransferMatrix();
-		} else {
-			// ビュープロジェクション行列の更新と転送
-			camera_.UpdateMatrix();
-		}
-
-		// UpdateBlocks();
-		// ブロックの更新
-		for (std::vector<WorldTransform*>& worldTransformBlockLine : worldTransformBlocks_) {
-			for (WorldTransform*& worldTransformBlock : worldTransformBlockLine) {
-
-				if (!worldTransformBlock)
-					continue;
-
-				// アフィン変換～DirectXに転送
-				upData->WorldTransformUpData(*worldTransformBlock);
+	for (std::vector<WorldTransform*>& worldTransformBlockLine : worldTransformBlocks_) {
+		for (WorldTransform*& worldTransformBlock : worldTransformBlockLine) {
+			if (!worldTransformBlock) {
+				continue;
 			}
+			upData->WorldTransformUpData(*worldTransformBlock);
 		}
-		break;
-
-	case Phase::kPlay:
-		// ゲームプレイフェーズの処理
-
-		//   skyDome生成
-		skydome_->Update();
-
-		CController_->Updata();
-
-		//  自キャラの更新
-		player_->UpDate();
-
-		for (MoveBlock* block : moveBlocks_) {
-			block->Update();
-		}
-
-		// プレイヤーが下に落ちすぎたら死亡扱いにしてフェーズを変更
-		if (player_->GetWorldPosition().y < -6.0f) { // 閾値は環境に応じて調整
-			player_->SetDead();                      // プレイヤーを死亡状態にする関数
-
-			phase_ = Phase::kDeath;
-
-			const Vector3& deathParticlesPosition = player_->GetWorldPosition();
-
-			deathParticles_ = new DeathParticles;
-			deathParticles_->Initialize(deathParticle_model_, &camera_, deathParticlesPosition);
-		}
-
-		for (Enemy* enemy : enemies_) {
-			enemy->UpDate();
-		}
-
-		for (EnemyBullet* bullet : enemyBullets_) {
-			bullet->UpDate();
-		}
-		enemyBullets_.remove_if([](EnemyBullet* bullet) {
-			if (!bullet->IsDead())
-				return false;
-			delete bullet;
-			return true;
-		});
-
-		for (HitEffect* hitEffect : hitEffects_) {
-			hitEffect->Update();
-		}
-
-#ifdef _DEBUG
-		if (Input::GetInstance()->TriggerKey(DIK_RETURN)) {
-			// フラグをトグル
-			isDebugCameraActive_ = !isDebugCameraActive_;
-		}
-#endif
-
-		// カメラの処理
-		if (isDebugCameraActive_) {
-			debugCamera_->Update();
-			camera_.matView = debugCamera_->GetCamera().matView;
-			camera_.matProjection = debugCamera_->GetCamera().matProjection;
-			// ビュープロジェクション行列の転送AL3_02_02*/
-			camera_.TransferMatrix();
-		} else {
-			// ビュープロジェクション行列の更新と転送AL3_02_02*/
-
-			camera_.UpdateMatrix();
-		}
-
-		// ブロックの更新
-		for (std::vector<WorldTransform*>& worldTransformBlockLine : worldTransformBlocks_) {
-			for (WorldTransform*& worldTransformBlock : worldTransformBlockLine) {
-				if (!worldTransformBlock)
-					continue;
-				// アフィン変換行列の生成
-				upData->WorldTransformUpData(*worldTransformBlock);
-			}
-		}
-
-		CheckAllCollisions();
-
-		for (HitEffect* hitEffect : hitEffects_) {
-			hitEffect->Update();
-		}
-
-		if (Input::GetInstance()->TriggerKey(DIK_C)) {
-			finished_ = true;
-			phase_ = Phase::kClear;
-		}
-
-		break;
-
-	case Phase::kDeath:
-		// デス演出フェーズ
-
-		if (deathParticles_ && deathParticles_->IsFinished()) {
-			phase_ = Phase::kFadeOut;
-		}
-
-		//    skydome生成
-		skydome_->Update();
-		CController_->Updata();
-
-		// 敵の更新
-		for (Enemy* enemy : enemies_) {
-			enemy->UpDate();
-		}
-
-		for (EnemyBullet* bullet : enemyBullets_) {
-			bullet->UpDate();
-		}
-
-		// 02_11 18枚目 デスパーティクルあれば更新
-		if (deathParticles_) {
-			deathParticles_->Update();
-		}
-
-		for (HitEffect* hitEffect : hitEffects_) {
-			hitEffect->Update();
-		}
-
-		break;
-
-	case Phase::kFadeOut:
-		fade_->Update();
-		if (fade_->IsFinished()) {
-			finished_ = true;
-		}
-
-		skydome_->Update();
-		CController_->Updata();
-
-		for (Enemy* enemy : enemies_) {
-			enemy->UpDate();
-		}
-
-		for (EnemyBullet* bullet : enemyBullets_) {
-			bullet->UpDate();
-		}
-
-		for (HitEffect* hitEffect : hitEffects_) {
-			hitEffect->Update();
-		}
-		Audio::GetInstance()->StopWave(voiceHandle_);
-		break;
-
-	case Phase::kClear:
-		// クリア演出用フェーズ
-		fade_->Update();
-
-		if (fade_->IsFinished()) {
-			finished_ = true;
-		}
-		Audio::GetInstance()->StopWave(voiceHandle_);
-		break;
 	}
 }
 
 void GameScene::CreateEnemyBullet(const Vector3& position, const Vector3& speed) {
-
 	EnemyBullet* newBullet = new EnemyBullet();
-
-	// 弾の生成
 	newBullet->Initialize(enemyBulletModel_, &camera_, const_cast<Vector3&>(position));
 	newBullet->SetSpeed(speed);
-
 	newBullet->SetGameScene(this);
-
 	enemyBullets_.push_back(newBullet);
 }
 
@@ -607,10 +521,8 @@ void GameScene::Draw() {
 		player_->Draw();
 	}
 
-	// 天球描画
 	skydome_->Draw();
 
-	// ブロックの描画
 	for (uint32_t y = 0; y < worldTransformBlocks_.size(); ++y) {
 		for (uint32_t x = 0; x < worldTransformBlocks_[y].size(); ++x) {
 			WorldTransform* worldTransform = worldTransformBlocks_[y][x];
@@ -623,7 +535,6 @@ void GameScene::Draw() {
 			switch (type) {
 			case MapChipType::kBlock:
 				blockModel_->Draw(*worldTransform, camera_);
-
 				break;
 			}
 		}
@@ -633,7 +544,6 @@ void GameScene::Draw() {
 		block->Draw();
 	}
 
-	// 02_09 12枚目 敵更新
 	for (Enemy* enemy : enemies_) {
 		enemy->Draw();
 	}
@@ -644,7 +554,6 @@ void GameScene::Draw() {
 		}
 	}
 
-	// 02_11 18枚目 デスパーティクルあれば描画
 	if (player_->IsDead()) {
 		if (deathParticles_) {
 			deathParticles_->Draw();
@@ -657,30 +566,20 @@ void GameScene::Draw() {
 
 	Model::PostDraw();
 
-	// スプライト描画前処理
 	Sprite::PreDraw(dxCommon->GetCommandList());
 
-	// =========================
-	// ポーズメニュー描画
-	// =========================
 	if (pauseMenuActive_) {
-		// ポーズメニュー
 		pauseMenuBackGround_->Draw();
-
 		pauseMenu_->Draw();
 
-		//
 		switch (pauseSelection_) {
-
-			break;
-
-		case 0: // リトライ
+		case 0:
 			pauseMenuRetryButton2_->Draw();
 			pauseMenuTitleButton1_->Draw();
 			pauseMenuBackGame_->Draw();
 			chooseTexture_->Draw();
 			break;
-		case 1: // タイトル
+		case 1:
 			pauseMenuRetryButton1_->Draw();
 			pauseMenuTitleButton2_->Draw();
 			pauseMenuBackGame_->Draw();
@@ -695,28 +594,18 @@ void GameScene::Draw() {
 		}
 	}
 
-	// スプライト描画後処理
 	Sprite::PostDraw();
 
-	// 02_13 28枚目
 	fade_->Draw();
 }
 
-// 02_10 16枚目
 void GameScene::CheckAllCollisions() {
-
-	// 判定対象1と2の座標
 	AABB aabb1 = player_->GetAABB(), aabb2, aabb3;
 
 	for (MoveBlock* block : moveBlocks_) {
-
 		AABB blockAABB = block->GetAABB();
-
 		if (IsCollision(aabb1, blockAABB)) {
-
 			player_->OnMoveBlockCollision(block);
-
-			// プレイヤーの位置が変わったのでAABBを更新
 			aabb1 = player_->GetAABB();
 		}
 	}
@@ -733,9 +622,7 @@ void GameScene::CheckAllCollisions() {
 				if (!wt)
 					continue;
 
-				// ブロックの実際の大きさに合わせる
 				aabb3.min = {wt->translation_.x - MapChipField::kBlockWidth / 2.0f, wt->translation_.y - MapChipField::kBlockHeight / 2.0f, wt->translation_.z - MapChipField::kBlockWidth / 2.0f};
-
 				aabb3.max = {wt->translation_.x + MapChipField::kBlockWidth / 2.0f, wt->translation_.y + MapChipField::kBlockHeight / 2.0f, wt->translation_.z + MapChipField::kBlockWidth / 2.0f};
 
 				if (IsCollision(aabb1, aabb3)) {
@@ -747,25 +634,16 @@ void GameScene::CheckAllCollisions() {
 
 #pragma region 自キャラと敵キャラの当たり判定
 	{
-
-		// 自キャラと敵弾全ての当たり判定
 		for (Enemy* enemy : enemies_) {
-
-			// コリジョン無効の敵はスキップ
 			if (enemy->IsCollisionDisabled())
 				continue;
 
-			// 敵弾の座標
 			aabb2 = enemy->GetAABB();
 
-			// AABB同士の交差判定
 			if (IsCollision(aabb1, aabb2)) {
-				// 自キャラの衝突時コールバックを呼び出す
 				player_->OnCollision(enemy);
-				// 敵弾の衝突時コールバックを呼び出す
 				enemy->OnCollision(player_);
-
-				enemy->SetStop(true); // ← 止める用の処理（下に関数も書く）
+				enemy->SetStop(true);
 			}
 		}
 
@@ -775,22 +653,15 @@ void GameScene::CheckAllCollisions() {
 			}
 			aabb3 = bullet->GetAABB();
 
-			// プレイヤーと敵弾の当たり判定
 			if (IsCollision(aabb1, aabb3)) {
-				// 現在の弾の速度を取得
 				Vector3 curV = bullet->GetVelocity();
-				// スペースキーを押している間はパリィ可能
 				if (!player_->IsDead() && Input::GetInstance()->PushKey(DIK_SPACE)) {
-					// 弾を跳ね返す
 					bullet->SetVelocity({-curV.x, -curV.y, -curV.z});
-					// 跳ね返しフラグを立てる
 					bullet->SetReflected(true);
-					// パリィ成功処理
 					IsBounce();
-					// パリィの効果音
 					playpariSEHandle_ = Audio::GetInstance()->PlayWave(pariSEHandle_, false, 10.0f);
-				} else {                           // パリィ失敗時のみダメージ処理
-					player_->OnCollision2(bullet); // 弾を消す
+				} else {
+					player_->OnCollision2(bullet);
 					bullet->SetDead();
 				}
 				break;
@@ -798,12 +669,9 @@ void GameScene::CheckAllCollisions() {
 		}
 
 		for (EnemyBullet* bullet : enemyBullets_) {
-
 			if (!bullet || bullet->IsDead()) {
 				continue;
 			}
-
-			// 跳ね返された弾のみ判定
 			if (!bullet->IsReflected()) {
 				continue;
 			}
@@ -811,7 +679,6 @@ void GameScene::CheckAllCollisions() {
 			AABB bulletAABB = bullet->GetAABB();
 
 			for (Enemy* enemy : enemies_) {
-
 				if (enemy->IsDead()) {
 					continue;
 				}
@@ -819,11 +686,7 @@ void GameScene::CheckAllCollisions() {
 				AABB enemyAABB = enemy->GetAABB();
 
 				if (IsCollision(bulletAABB, enemyAABB)) {
-
-					// 敵を倒す
 					enemy->OnCollision2(bullet);
-
-					// 弾も消す
 					bullet->SetDead();
 					break;
 				}

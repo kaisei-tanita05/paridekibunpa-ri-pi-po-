@@ -2,10 +2,10 @@
 #include "Fade.h"
 #include "KamataEngine.h"
 #include "UpData.h"
+#include "IScene.h"
+#include <memory>
 
-
-
-class GameClear {
+class GameClear : public IScene {
 
 public:
 	// 02_12 27枚目 シーンのフェーズ
@@ -17,11 +17,13 @@ public:
 
 	~GameClear();
 
-	void Initialize();
+	void Initialize() override;
 
-	void Update();
+	void Update() override;
 
-	void Draw();
+	void Draw() override;
+
+	std::unique_ptr<IScene> NextScene() override;
 
 	// 02_12 26枚目
 	bool IsFinished() const { return finished_; }

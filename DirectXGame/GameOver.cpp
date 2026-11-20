@@ -2,6 +2,7 @@
 #include "Math.h"
 #include <algorithm>
 #include <numbers>
+#include "TitleScene.h"
 
 using namespace KamataEngine;
 
@@ -176,6 +177,15 @@ void GameOver::Update() {
 	// upData->WorldTransformUpData(worldTransformPlayer_);
 
 	upData->WorldTransformUpData(worldTransformIdiotFace_);
+}
+
+std::unique_ptr<IScene> GameOver::NextScene() {
+	if (finished_) {
+		auto next = std::make_unique<TitleScene>();
+		next->Initialize();
+		return next;
+	}
+	return nullptr;
 }
 
 void GameOver::Draw() {

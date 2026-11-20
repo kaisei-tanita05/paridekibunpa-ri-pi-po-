@@ -116,6 +116,10 @@
     <ClCompile Include="GameOver.cpp" />
     <ClCompile Include="GameScene.cpp" />
     <ClCompile Include="HitEffect.cpp" />
+    <ClCompile Include="IEnemyState.cpp" />
+    <ClCompile Include="IGamePhaseState.cpp" />
+    <ClCompile Include="IPLayerState.cpp" />
+    <ClCompile Include="IScene.cpp" />
     <ClCompile Include="main.cpp" />
     <ClCompile Include="MapChipField.cpp" />
     <ClCompile Include="Math.cpp" />
@@ -211,6 +215,10 @@
     <ClInclude Include="GameOver.h" />
     <ClInclude Include="GameScene.h" />
     <ClInclude Include="HitEffect.h" />
+    <ClInclude Include="IEnemyState.h" />
+    <ClInclude Include="IGamePhaseState.h" />
+    <ClInclude Include="IPLayerState.h" />
+    <ClInclude Include="IScene.h" />
     <ClInclude Include="MapChipField.h" />
     <ClInclude Include="Math.h" />
     <ClInclude Include="MoveBlock.h" />

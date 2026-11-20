@@ -8,199 +8,152 @@
 #include <cassert>
 #include <numbers>
 
-
 using namespace KamataEngine;
 
-void Enemy::Initialize(Model* model, Camera* camera, const Vector3& position) {
+namespace {
 
+// 歩行状態クラス
+class EnemyWalkState : public IEnemyState {
+public:
+	void Enter(Enemy* enemy) override { (void)enemy; }
+	void Update(Enemy* enemy) override { enemy->UpdateWalk(); }
+};
+
+// やられ状態クラス
+class EnemyDefeatedState : public IEnemyState {
+public:
+	void Enter(Enemy* enemy) override {
+		counter_ = 0.0f;
+		(void)enemy;
+	}
+	void Update(Enemy* enemy) override {
+		counter_ += 1.0f / 60.0f;
+		enemy->UpdateDefeated(counter_ / kDefeatedTime);
+
+		if (counter_ >= kDefeatedTime) {
+			enemy->OnDefeatedFinished();
+		}
+	}
+	bool IsDefeated() const override { return true; }
+
+private:
+	float counter_ = 0.0f;
+	static inline const float kDefeatedTime = 0.6f;
+};
+
+} // namespace
+
+void Enemy::Initialize(Model* model, Camera* camera, const Vector3& position) {
 	assert(model);
 
-	// 02_09 7枚目
 	model_ = model;
-	// 02_09 7枚目
 	camera_ = camera;
-	// 02_09 7枚目
 	worldTransform_.Initialize();
 	worldTransform_.translation_ = position;
-	// 02_09 7枚目 角度調整
 	worldTransform_.rotation_.y = std::numbers::pi_v<float> * 0.5f;
 
-	// 02_09 16枚目
 	velocity_ = {-kWalkSpeed, 0, 0};
-	// 02_09 20枚目
 	walkTimer = 0.0f;
-
 	isDead_ = false;
 
 	upData = new UpData();
-
 	enemyDessSEHandle_ = Audio::GetInstance()->LoadWave("sound/SE/enemyDessSE.mp3");
+
+	ChangeState(std::make_unique<EnemyWalkState>());
 }
 
-// 02_09 スライド5枚目
+void Enemy::ChangeState(std::unique_ptr<IEnemyState> newState) {
+	currentState_ = std::move(newState);
+	if (currentState_) {
+		currentState_->Enter(this);
+	}
+}
+
 void Enemy::UpDate() {
-
-	// 変更リクエストがあったら
-	if (behaviorRequest_ != Behavior::kUnknown) {
-		// 振るまいを変更する
-		behavior_ = behaviorRequest_;
-
-		// 各振るまいごとの初期化を実行
-		switch (behavior_) {
-		case Behavior::kDefeated:
-		default:
-			counter_ = 0;
-			break;
-		}
-
-		// 振るまいリクエストをリセット
-		behaviorRequest_ = Behavior::kUnknown;
+	if (currentState_) {
+		currentState_->Update(this);
 	}
+}
 
-	// 02_15 13枚目
-	switch (behavior_) {
-	// 歩行
-	case Behavior::kWalk:
-		// 02_09 16枚目 移動
-		worldTransform_.translation_ += velocity_;
-
-		// 02_09 20枚目
-		walkTimer += 1.0f / 60.0f;
-
-		// 02_09 23枚目 回転アニメーション
-		worldTransform_.rotation_.x = std::sin(std::numbers::pi_v<float> * 2.0f * walkTimer / kWalkMotionTime);
-
-		// 弾発射タイマー更新
-		shootTimer_ += 1.0f / 60.0f;
-		if (shootTimer_ >= kShootInterval) {
-			shootTimer_ = 0.0f;
-
-			if (gameScene_) {
-				// 発射位置（敵のワールド座標）
-				Vector3 bulletPos = GetWorldPosition();
-				// 発射方向（例：左方向）
-				Vector3 bulletSpeed = {-0.2f, 0.0f, 0.0f};
-				// 弾を生成
-				gameScene_->CreateEnemyBullet(bulletPos, bulletSpeed);
-			}
-		}
-
-		// 02_09 スライド8枚目 ワールド行列更新
-		upData->WorldTransformUpData(worldTransform_);
-		break;
-	// やられ
-	case Behavior::kDefeated:
-		// 02_15 15枚目
-		counter_ += 1.0f / 60.0f;
-
-		worldTransform_.rotation_.y += 0.9f;
-		worldTransform_.rotation_.x = EaseOut(ToRadians(kDefeatedMotionAngleStart), ToRadians(kDefeatedMotionAngleEnd), counter_ / kDefeatedTime);
-
-		upData->WorldTransformUpData(worldTransform_);
-
-		if (counter_ >= kDefeatedTime) {
-			isDead_ = true;
-			playEnemyDessSEHandle_ = Audio::GetInstance()->PlayWave(enemyDessSEHandle_, false, 10.0f);
-		}
-		break;
-	}
-
-	if (isStop_) {
-
-		worldTransform_.translation_;
-
-		return;
-	} else {
-
-		// 02_09 16枚目 移動
+void Enemy::UpdateWalk() {
+	if (!isStop_) {
 		worldTransform_.translation_ += velocity_;
 	}
-	// 02_09 20枚目
+
 	walkTimer += 1.0f / 60.0f;
 
-	// 02_09 23枚目 回転アニメーション
-	// worldTransform_.rotation_.x = std::sin(std::numbers::pi_v<float> * 2.0f * walkTimer / kWalkMotionTime);
-
 	float param = std::sin(std::numbers::pi_v<float> * 2.0f * walkTimer / kWalkMotionTime);
-
 	float degree = kWalkMotionAngleStart + kWalkMotionAngleEnd * (param + 1.0f) / 2.0f;
-
 	worldTransform_.rotation_.x = degree * (std::numbers::pi_v<float> / 180.0f);
 
-	// 02_09 スライド8枚目 ワールド行列更新
+	// 弾発射タイマー更新
+	shootTimer_ += 1.0f / 60.0f;
+	if (shootTimer_ >= kShootInterval) {
+		shootTimer_ = 0.0f;
+		if (gameScene_) {
+			Vector3 bulletPos = GetWorldPosition();
+			Vector3 bulletSpeed = {-0.2f, 0.0f, 0.0f};
+			gameScene_->CreateEnemyBullet(bulletPos, bulletSpeed);
+		}
+	}
+
 	upData->WorldTransformUpData(worldTransform_);
 }
 
-// 02_09 スライド5枚目
-void Enemy::Draw() {
-	// 02_09 スライド9枚目  モデル描画
-	model_->Draw(worldTransform_, *camera_);
+void Enemy::UpdateDefeated(float t) {
+	worldTransform_.rotation_.y += 0.9f;
+	worldTransform_.rotation_.x = EaseOut(ToRadians(kDefeatedMotionAngleStart), ToRadians(kDefeatedMotionAngleEnd), t);
+	upData->WorldTransformUpData(worldTransform_);
 }
 
-// 02_10 スライド14枚目
+void Enemy::OnDefeatedFinished() {
+	isDead_ = true;
+	playEnemyDessSEHandle_ = Audio::GetInstance()->PlayWave(enemyDessSEHandle_, false, 10.0f);
+}
+
+void Enemy::Draw() { model_->Draw(worldTransform_, *camera_); }
+
 AABB Enemy::GetAABB() {
-
 	Vector3 worldPos = GetWorldPosition();
-
 	AABB aabb;
-
 	aabb.min = {worldPos.x - kWidth / 2.0f, worldPos.y - kHeight / 2.0f, worldPos.z - kWidth / 2.0f};
 	aabb.max = {worldPos.x + kWidth / 2.0f, worldPos.y + kHeight / 2.0f, worldPos.z + kWidth / 2.0f};
-
 	return aabb;
 }
 
-// 02_10 スライド14枚目
 Vector3 Enemy::GetWorldPosition() {
-
 	Vector3 worldPos;
-
-	// ワールド行列の平行移動成分を取得（ワールド座標）
 	worldPos.x = worldTransform_.matWorld_.m[3][0];
 	worldPos.y = worldTransform_.matWorld_.m[3][1];
 	worldPos.z = worldTransform_.matWorld_.m[3][2];
-
 	return worldPos;
 }
 
-// 02_10 スライド20枚目
 void Enemy::OnCollision(const Player* player) {
-
-	if (behavior_ == Behavior::kDefeated) {
-		// 敵がやられているなら何もしない
+	if (currentState_ && currentState_->IsDefeated()) {
 		return;
 	}
 
-	// プレイヤーが攻撃中なら敵が死ぬ
-	// player.hをインクルード
 	if (player->IsAttack()) {
-
 		if (gameScene_) {
-
 			Vector3 pos = player->GetWorldPosition();
+			ChangeState(std::make_unique<EnemyDefeatedState>());
 
-			// 敵の振るまいをやられに変更
-			behaviorRequest_ = Behavior::kDefeated;
-
-			// 敵と自キャラの中間位置にエフェクトを生成
 			Vector3 effectPos;
-
 			effectPos.x = (GetWorldPosition() + pos).x / 2.0f;
 			effectPos.y = (GetWorldPosition() + pos).y / 2.0f;
 			effectPos.z = (GetWorldPosition() + pos).z / 2.0f;
 			gameScene_->CreateHitEffect(effectPos);
 		}
-
-		// 02_15 20枚目 衝突を無効化
 		isCollisionDisabled_ = true;
 	}
 }
 
-
 void Enemy::OnCollision2(const EnemyBullet* bullet) {
-	if (behavior_ == Behavior::kDefeated) {
+	if (currentState_ && currentState_->IsDefeated()) {
 		return;
 	}
-	behaviorRequest_ = Behavior::kDefeated; // ★こっち推奨
+	ChangeState(std::make_unique<EnemyDefeatedState>());
+	isCollisionDisabled_ = true;
 	(void)bullet;
 }

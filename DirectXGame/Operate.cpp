@@ -1,4 +1,5 @@
 #include "operate.h"
+#include "GameScene.h"
 
 using namespace KamataEngine;
 
@@ -96,4 +97,13 @@ void Operate::Draw() {
 
 	// 02_13 13枚目
 	fade_->Draw();
+}
+
+std::unique_ptr<IScene> Operate::NextScene() {
+	if (finished_) {
+		auto next = std::make_unique<GameScene>();
+		next->Initialize();
+		return next;
+	}
+	return nullptr;
 }
