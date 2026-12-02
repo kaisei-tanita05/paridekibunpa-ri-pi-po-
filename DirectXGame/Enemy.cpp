@@ -50,6 +50,45 @@ void Enemy::Initialize(Model* model, Camera* camera, const Vector3& position) {
 	camera_ = camera;
 	worldTransform_.Initialize();
 	worldTransform_.translation_ = position;
+
+	// MapChipの上にEnemyを配置する
+	if (mapChipField_) {
+
+		// 初期位置からMapChipのインデックスを取得
+		MapChipField::IndexSet index = mapChipField_->GetMapChipIndexSetByPosition(position);
+
+		// マップの範囲内か確認
+		if (index.xIndex < mapChipField_->GetNumBlockHorizontal() && index.yIndex < mapChipField_->GetNumBlockVirtical()) {
+
+			// 初期位置から下方向にMapChipを探す
+			for (uint32_t y = index.yIndex; y < mapChipField_->GetNumBlockVirtical(); ++y) {
+
+				MapChipType type = mapChipField_->GetMapChipTypeByIndex(index.xIndex, y);
+
+				// ★修正：「1(kBlock)」ではなく「3(kTrap2)」を見つけた場合、その上に乗せる
+				if (type == MapChipType::kTrap2) {
+
+					// ブロックの矩形を取得
+					MapChipField::Rect rect = mapChipField_->GetRectByIndex(index.xIndex, y);
+
+					// EnemyのX座標をブロックの中央に合わせる
+					worldTransform_.translation_.x = mapChipField_->GetMapChipPositionByIndex(index.xIndex, y).x;
+
+					// ブロックの上面 + Enemyの半分の高さ（＝3の真上に配置）
+					worldTransform_.translation_.y = rect.top + kHeight / 2.0f;
+
+					break;
+				}
+			}
+		}
+	}
+
+	// ブロックの上面の高さ
+	float blockTop = position.y + MapChipField::kBlockHeight / 2.0f;
+
+	// Enemyの中心をブロック上面に合わせる
+	worldTransform_.translation_.y = blockTop + kHeight / 2.0f;
+
 	worldTransform_.rotation_.y = std::numbers::pi_v<float> * 0.5f;
 
 	velocity_ = {-kWalkSpeed, 0, 0};
@@ -69,6 +108,16 @@ void Enemy::ChangeState(std::unique_ptr<IEnemyState> newState) {
 	}
 }
 
+void Enemy::SetPatrolRange(float minX, float maxX) {
+
+	patrolMinX_ = minX;
+	patrolMaxX_ = maxX;
+
+	moveDirection_ = -1.0f;
+
+	velocity_.x = -kWalkSpeed;
+}
+
 void Enemy::UpDate() {
 	if (currentState_) {
 		currentState_->Update(this);
@@ -76,23 +125,53 @@ void Enemy::UpDate() {
 }
 
 void Enemy::UpdateWalk() {
+
 	if (!isStop_) {
-		worldTransform_.translation_ += velocity_;
+
+		// 左右に移動
+		worldTransform_.translation_.x += velocity_.x;
+
+		// 左端に到達したら右向きにする
+		if (worldTransform_.translation_.x - kWidth / 2.0f <= patrolMinX_) {
+
+			worldTransform_.translation_.x = patrolMinX_ + kWidth / 2.0f;
+
+			velocity_.x = kWalkSpeed;
+
+			worldTransform_.rotation_.y = -std::numbers::pi_v<float> * 0.5f;
+		}
+
+		// 右端に到達したら左向きにする
+		if (worldTransform_.translation_.x + kWidth / 2.0f >= patrolMaxX_) {
+
+			worldTransform_.translation_.x = patrolMaxX_ - kWidth / 2.0f;
+
+			velocity_.x = -kWalkSpeed;
+
+			worldTransform_.rotation_.y = std::numbers::pi_v<float> * 0.5f;
+		}
 	}
 
 	walkTimer += 1.0f / 60.0f;
 
 	float param = std::sin(std::numbers::pi_v<float> * 2.0f * walkTimer / kWalkMotionTime);
+
 	float degree = kWalkMotionAngleStart + kWalkMotionAngleEnd * (param + 1.0f) / 2.0f;
+
 	worldTransform_.rotation_.x = degree * (std::numbers::pi_v<float> / 180.0f);
 
-	// 弾発射タイマー更新
+	// 弾発射タイマー
 	shootTimer_ += 1.0f / 60.0f;
+
 	if (shootTimer_ >= kShootInterval) {
+
 		shootTimer_ = 0.0f;
+
 		if (gameScene_) {
+
 			Vector3 bulletPos = GetWorldPosition();
 			Vector3 bulletSpeed = {-0.2f, 0.0f, 0.0f};
+
 			gameScene_->CreateEnemyBullet(bulletPos, bulletSpeed);
 		}
 	}

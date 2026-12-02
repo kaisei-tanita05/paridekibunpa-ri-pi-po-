@@ -10,6 +10,7 @@
 class Player;
 class GameScene;
 class EnemyBullet;
+class MapChipField;
 
 class Enemy {
 public:
@@ -33,6 +34,12 @@ public:
 	const KamataEngine::Vector3& GetPosition() const { return position_; }
 	void SetStop(bool flag) { isStop_ = flag; }
 
+	// 敵の移動範囲を設定
+	void SetPatrolRange(float minX, float maxX);
+
+	// MapChipFieldを設定
+	void SetMapChipField(MapChipField* mapChipField) { mapChipField_ = mapChipField; }
+
 	// 状態クラスから呼び出される更新処理
 	void UpdateWalk();
 	void UpdateDefeated(float t);
@@ -44,7 +51,7 @@ private:
 	UpData* upData = nullptr;
 	KamataEngine::Camera* camera_ = nullptr;
 
-	static inline const float kWalkSpeed = 0.001f;
+	static inline const float kWalkSpeed = 0.05f;
 	KamataEngine::Vector3 velocity_ = {};
 
 	static inline const float kWalkMotionAngleStart = -10.0f;
@@ -59,6 +66,15 @@ private:
 	bool isDead_ = false;
 	bool isCollisionDisabled_ = false;
 	GameScene* gameScene_ = nullptr;
+
+	MapChipField* mapChipField_ = nullptr;
+
+	// 敵の移動範囲
+	float patrolMinX_ = 0.0f;
+	float patrolMaxX_ = 0.0f;
+
+	// 移動方向
+	float moveDirection_ = -1.0f;
 
 	static inline const float kShootInterval = 2.0f;
 	float shootTimer_ = 0.0f;

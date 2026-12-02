@@ -180,6 +180,9 @@ void GameScene::Initialize() {
 	modelSkydome_ = Model::CreateFromOBJ("skyDome", true);
 	skydome_->Initialize(modelSkydome_, &camera_);
 
+	enemy_model_ = Model::CreateFromOBJ("idiotFace");
+	enemyBulletModel_ = Model::CreateFromOBJ("enemyBullet");
+
 	mapChipField_ = new MapChipField;
 	mapChipField_->LoadMapChipCsv("Resources/blocks.csv");
 	GenerateBlocks();
@@ -205,13 +208,21 @@ void GameScene::Initialize() {
 	enemy_model_ = Model::CreateFromOBJ("idiotFace");
 	enemyBulletModel_ = Model::CreateFromOBJ("enemyBullet");
 
-	for (int32_t i = 0; i < 3; ++i) {
-		Enemy* newEnemy = new Enemy();
-		Vector3 enemyPosition = mapChipField_->GetMapChipPositionByIndex(50 + i * 6, 18);
-		newEnemy->Initialize(enemy_model_, &camera_, enemyPosition);
-		newEnemy->SetGameScene(this);
-		enemies_.push_back(newEnemy);
-	}
+	//for (int32_t i = 0; i < 3; ++i) {
+	//	Enemy* newEnemy = new Enemy();
+
+	//	Vector3 enemyPosition = mapChipField_->GetMapChipPositionByIndex(50 + i * 6, 18);
+
+	//	// EnemyにMapChipFieldを設定
+	//	newEnemy->SetMapChipField(mapChipField_);
+
+	//	// Enemyの初期化
+	//	newEnemy->Initialize(enemy_model_, &camera_, enemyPosition);
+
+	//	newEnemy->SetGameScene(this);
+
+	//	enemies_.push_back(newEnemy);
+	//}
 
 	fade_ = new Fade();
 	fade_->Initialize();
@@ -320,6 +331,7 @@ AABB GameScene::GetAABB() {
 }
 
 void GameScene::GenerateBlocks() {
+
 	uint32_t numBlockVirtical = mapChipField_->GetNumBlockVirtical();
 	uint32_t numBlockHorizontal = mapChipField_->GetNumBlockHorizontal();
 
@@ -328,30 +340,95 @@ void GameScene::GenerateBlocks() {
 	trap2Visibility_.resize(numBlockVirtical);
 
 	for (uint32_t y = 0; y < numBlockVirtical; ++y) {
+
 		worldTransformBlocks_[y].resize(numBlockHorizontal);
 		blockTypes_[y].resize(numBlockHorizontal, MapChipType::kBlank);
 		trap2Visibility_[y].resize(numBlockHorizontal, false);
 	}
 
 	for (uint32_t y = 0; y < numBlockVirtical; ++y) {
+
 		for (uint32_t x = 0; x < numBlockHorizontal; ++x) {
+
 			MapChipType type = mapChipField_->GetMapChipTypeByIndex(x, y);
+
 			if (type == MapChipType::kBlank) {
 				continue;
 			}
 
+			// 移動ブロック
 			if (type == MapChipType::kMove) {
+
 				MoveBlock* block = new MoveBlock();
+
 				block->Initialize(blockModel_, &camera_, mapChipField_->GetMapChipPositionByIndex(x, y));
+
 				moveBlocks_.push_back(block);
+
 				continue;
 			}
 
+			Vector3 blockPosition = mapChipField_->GetMapChipPositionByIndex(x, y);
+
+			// kTrap2の足場
+			if (type == MapChipType::kTrap2) {
+
+				// 左隣もkTrap2なら、敵の生成はしない
+				bool isStart = (x == 0 || mapChipField_->GetMapChipTypeByIndex(x - 1, y) != MapChipType::kTrap2);
+
+				if (isStart) {
+
+					// 足場の右端を調べる
+					uint32_t endX = x;
+
+					while (endX + 1 < numBlockHorizontal && mapChipField_->GetMapChipTypeByIndex(endX + 1, y) == MapChipType::kTrap2) {
+
+						endX++;
+					}
+
+					// 足場の長さ
+					uint32_t blockCount = endX - x + 1;
+
+					// 4マス以上なら2体、それ未満なら1体
+					int enemyCount = (blockCount >= 4) ? 2 : 1;
+
+					float minX = mapChipField_->GetMapChipPositionByIndex(x, y).x - MapChipField::kBlockWidth / 2.0f;
+
+					float maxX = mapChipField_->GetMapChipPositionByIndex(endX, y).x + MapChipField::kBlockWidth / 2.0f;
+
+					for (int i = 0; i < enemyCount; ++i) {
+
+						// 敵の初期位置
+						float spawnX = minX + (maxX - minX) * (i + 1) / (enemyCount + 1);
+
+						Vector3 enemyPosition = blockPosition;
+						enemyPosition.x = spawnX;
+
+						Enemy* newEnemy = new Enemy();
+
+						newEnemy->SetMapChipField(mapChipField_);
+
+						newEnemy->Initialize(enemy_model_, &camera_, enemyPosition);
+
+						// 移動範囲を設定
+						newEnemy->SetPatrolRange(minX, maxX);
+
+						newEnemy->SetGameScene(this);
+
+						enemies_.push_back(newEnemy);
+					}
+				}
+			}
+
+			// ブロック生成
 			WorldTransform* worldTransform = new WorldTransform();
+
 			worldTransform->Initialize();
-			worldTransform->translation_ = mapChipField_->GetMapChipPositionByIndex(x, y);
+
+			worldTransform->translation_ = blockPosition;
 
 			worldTransformBlocks_[y][x] = worldTransform;
+
 			blockTypes_[y][x] = type;
 		}
 	}
@@ -534,6 +611,7 @@ void GameScene::Draw() {
 
 			switch (type) {
 			case MapChipType::kBlock:
+			case MapChipType::kTrap2: 
 				blockModel_->Draw(*worldTransform, camera_);
 				break;
 			}
