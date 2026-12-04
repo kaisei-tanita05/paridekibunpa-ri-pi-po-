@@ -24,23 +24,36 @@ class EnemyDefeatedState : public IEnemyState {
 public:
 	void Enter(Enemy* enemy) override {
 		counter_ = 0.0f;
+		isFinished_ = false;
 		(void)enemy;
 	}
+
 	void Update(Enemy* enemy) override {
+
+		if (isFinished_) {
+			return;
+		}
+
 		counter_ += 1.0f / 60.0f;
-		enemy->UpdateDefeated(counter_ / kDefeatedTime);
+
+		float t = std::min(counter_ / kDefeatedTime, 1.0f);
+
+		enemy->UpdateDefeated(t);
 
 		if (counter_ >= kDefeatedTime) {
 			enemy->OnDefeatedFinished();
+			isFinished_ = true;
 		}
 	}
+
 	bool IsDefeated() const override { return true; }
 
 private:
 	float counter_ = 0.0f;
-	static inline const float kDefeatedTime = 0.6f;
-};
+	bool isFinished_ = false;
 
+	static inline const float kDefeatedTime = 0.6f;
+	};
 } // namespace
 
 void Enemy::Initialize(Model* model, Camera* camera, const Vector3& position) {
@@ -83,17 +96,22 @@ void Enemy::Initialize(Model* model, Camera* camera, const Vector3& position) {
 		}
 	}
 
-	// ブロックの上面の高さ
-	float blockTop = position.y + MapChipField::kBlockHeight / 2.0f;
+	//// ブロックの上面の高さ
+	// float blockTop = position.y + MapChipField::kBlockHeight / 2.0f;
 
-	// Enemyの中心をブロック上面に合わせる
-	worldTransform_.translation_.y = blockTop + kHeight / 2.0f;
+	//// Enemyの中心をブロック上面に合わせる
+	// worldTransform_.translation_.y = blockTop + kHeight / 2.0f;
 
 	worldTransform_.rotation_.y = std::numbers::pi_v<float> * 0.5f;
 
 	velocity_ = {-kWalkSpeed, 0, 0};
+
 	walkTimer = 0.0f;
+	shootTimer_ = 0.0f;
+
 	isDead_ = false;
+	isCollisionDisabled_ = false;
+	isStop_ = false;
 
 	enemyDessSEHandle_ = Audio::GetInstance()->LoadWave("sound/SE/enemyDessSE.mp3");
 

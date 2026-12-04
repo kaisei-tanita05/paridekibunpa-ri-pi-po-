@@ -4,7 +4,7 @@ class Player;
 
 /// <summary>
 /// プレイヤー行動状態の基底クラス
-/// </summary>
+/// </summary> 
 class IPlayerState {
 public:
 	virtual ~IPlayerState() = default;
