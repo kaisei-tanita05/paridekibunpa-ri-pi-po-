@@ -1,7 +1,7 @@
 #include "TitleScene.h"
 #include "Math.h"
-#include <numbers>
 #include "Operate.h"
+#include <numbers>
 
 using namespace KamataEngine;
 
@@ -82,10 +82,10 @@ void TitleScene::Update() {
 
 	camera_.TransferMatrix();
 
-	upData->WorldTransformUpData(worldTransformTitle_);
+	upData_.WorldTransformUpData(worldTransformTitle_);
 
 	// アフィン変換～DirectXに転送(タイトル座標)
-	upData->WorldTransformUpData(worldTransformPlayer_);
+	upData_.WorldTransformUpData(worldTransformPlayer_);
 }
 
 void TitleScene::Draw() {

@@ -182,8 +182,6 @@ void Player::Initialize(Model* model, Model* modelAttack, Camera* camera, const 
 	SEHandle_ = Audio::GetInstance()->LoadWave("sound/SE/jumpSE.mp3");
 	dessSEHandle_ = Audio::GetInstance()->LoadWave("sound/SE/playerDessSE.mp3");
 
-	upData = new UpData();
-
 	ChangeState(std::make_unique<PlayerRootState>());
 }
 
@@ -199,8 +197,8 @@ void Player::UpDate() {
 		currentState_->Update(this);
 	}
 
-	upData->WorldTransformUpData(worldTransform_);
-	upData->WorldTransformUpData(worldTransformAttack_);
+	upData_.WorldTransformUpData(worldTransform_);
+	upData_.WorldTransformUpData(worldTransformAttack_);
 
 	// --- enemyBullet 接触時間管理 ---
 	if (isHitByBullet_) {

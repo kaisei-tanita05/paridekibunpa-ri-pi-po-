@@ -48,7 +48,7 @@ public:
 private:
 	KamataEngine::WorldTransform worldTransform_;
 	KamataEngine::Model* model_ = nullptr;
-	UpData* upData = nullptr;
+	UpData upData_;
 	KamataEngine::Camera* camera_ = nullptr;
 
 	static inline const float kWalkSpeed = 0.05f;

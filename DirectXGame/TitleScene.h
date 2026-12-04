@@ -39,7 +39,7 @@ private:
 
 	Fade* fade_ = nullptr;
 	Phase phase_ = Phase::kFadeIn;
-	UpData* upData = nullptr;
+	UpData upData_;
 	Player player_;
 	KamataEngine::Model* modelEnemy_ = nullptr;
 };

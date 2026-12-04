@@ -79,7 +79,7 @@ private:
 	KamataEngine::Model* model_ = nullptr;
 	KamataEngine::Model* modelAttack_ = nullptr;
 	KamataEngine::Camera* camera_ = nullptr;
-	UpData* upData = nullptr;
+	UpData upData_;
 
 	KamataEngine::Vector3 velocity_ = {};
 	static inline const float kAcceleration = 0.1f;

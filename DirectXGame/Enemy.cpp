@@ -95,7 +95,6 @@ void Enemy::Initialize(Model* model, Camera* camera, const Vector3& position) {
 	walkTimer = 0.0f;
 	isDead_ = false;
 
-	upData = new UpData();
 	enemyDessSEHandle_ = Audio::GetInstance()->LoadWave("sound/SE/enemyDessSE.mp3");
 
 	ChangeState(std::make_unique<EnemyWalkState>());
@@ -176,13 +175,13 @@ void Enemy::UpdateWalk() {
 		}
 	}
 
-	upData->WorldTransformUpData(worldTransform_);
+	upData_.WorldTransformUpData(worldTransform_);
 }
 
 void Enemy::UpdateDefeated(float t) {
 	worldTransform_.rotation_.y += 0.9f;
 	worldTransform_.rotation_.x = EaseOut(ToRadians(kDefeatedMotionAngleStart), ToRadians(kDefeatedMotionAngleEnd), t);
-	upData->WorldTransformUpData(worldTransform_);
+	upData_.WorldTransformUpData(worldTransform_);
 }
 
 void Enemy::OnDefeatedFinished() {
